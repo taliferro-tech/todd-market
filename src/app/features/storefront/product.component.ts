@@ -11,18 +11,22 @@ import { CanonicalUrlService } from '../../shared/canonical-url';
 import { IconComponent } from '../../shared/icon/icon.component';
 import { MoneyPipe } from '../../shared/money.pipe';
 import { BagDrawerComponent } from './bag-drawer.component';
+import { ProductCompanionComponent } from './product-companion.component';
+import { StockState, companionIds, isOutWith, matchVariant, optionLabel, startPicks, stockState, swatchColor, usableOptions } from './product-picks';
 
 /**
  * A product page (Store inventory handoff 6c, 6d): photos, a picker per
  * option (sizes as pills; a sold-out size keeps its place with a dashed
  * border and a bell), "Only N left", and the buy button. ?size=10 (any
  * option name) preselects. Back-in-stock alerts on a sold-out size come
- * in phase 2; for now the panel says it's sold out.
+ * in phase 2; for now the panel says it's sold out. ?with=id,id shows
+ * those products underneath, each with its own Add to bag (an ad showing
+ * two shirts lands on one and offers the other).
  */
 @Component( {
   selector: 'tm-product',
   standalone: true,
-  imports: [RouterLink, IconComponent, MoneyPipe, BagDrawerComponent],
+  imports: [RouterLink, IconComponent, MoneyPipe, BagDrawerComponent, ProductCompanionComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'tt-page' },
   templateUrl: './product.component.html',
@@ -43,10 +47,12 @@ export class ProductComponent implements OnInit {
   readonly picked = signal<Record<string, string>>( {} );
   readonly photo = signal( 0 );
   readonly added = signal( false );
+  /** The products named by ?with=, in that order; ones that can't be found or are sold out are left out. */
+  readonly companions = signal<PublicProduct[]>( [] );
 
   readonly style = computed( () => brandStyle( this.store()?.brand.tuned ) );
   readonly initial = computed( () => ( this.store()?.name || '' ).charAt( 0 ).toUpperCase() );
-  readonly options = computed( () => ( this.product()?.options || [] ).filter( ( o ) => o.values.length ) );
+  readonly options = computed( () => usableOptions( this.product() ) );
   readonly images = computed( () => {
     const p = this.product();
     return p ? ( p.images.length ? p.images : p.image ? [p.image] : [] ) : [];
@@ -55,10 +61,7 @@ export class ProductComponent implements OnInit {
   /** The variant matching every pick, if there is one. */
   readonly variant = computed<Variant | null>( () => {
     const p = this.product();
-    if ( !p ) return null;
-    const picks = this.picked();
-    if ( !this.options().length ) return p.variants[0] || null;
-    return p.variants.find( ( v ) => this.options().every( ( o ) => v.options[o.name] === picks[o.name] ) ) || null;
+    return p ? matchVariant( p, this.picked() ) : null;
   } );
 
   /** Sizes (the option named size, else the first) describe the selection: "size 10". */
@@ -71,14 +74,9 @@ export class ProductComponent implements OnInit {
     return v?.title || '';
   } );
 
-  readonly state = computed<'in' | 'low' | 'backorder' | 'out' | 'none'>( () => {
+  readonly state = computed<StockState>( () => {
     const p = this.product();
-    const v = this.variant();
-    if ( !p ) return 'none';
-    if ( !v ) return p.variants.length ? 'none' : ( p.available ? 'in' : 'out' );
-    if ( v.backorder ) return 'backorder';
-    if ( !v.available ) return 'out';
-    return v.left ? 'low' : 'in';
+    return p ? stockState( p, this.variant() ) : 'none';
   } );
 
   readonly priceCents = computed( () => this.variant()?.priceCents ?? this.product()?.priceCents ?? null );
@@ -109,21 +107,27 @@ export class ProductComponent implements OnInit {
       this.seo.set( { title: `${ product.title } | ${ store.name }`, description: product.description.slice( 0, 160 ) || `${ product.title } at ${ store.name } on 16Ahead Store.`, path: `/${ store.slug }/products/${ product.id }` } );
     } catch {
       this.notFound.set( true );
+      return;
     }
+    void this.loadCompanions( slug, this.product()!.id );
+  }
+
+  /** After the page is up, so the main product never waits on them. */
+  private async loadCompanions ( slug: string, mainId: string ): Promise<void> {
+    const ids = companionIds( this.route.snapshot.queryParamMap.get( 'with' ), mainId );
+    if ( !ids.length ) return;
+    const results = await Promise.allSettled( ids.map( ( id ) => this.api.product( slug, id ) ) );
+    this.companions.set( results.flatMap( ( r ) => r.status === 'fulfilled' && r.value.available ? [r.value] : [] ) );
+  }
+
+  scrollToCompanions (): void {
+    document.getElementById( 'pair' )?.scrollIntoView( { behavior: 'smooth', block: 'start' } );
   }
 
   /** ?size=10&color=Walnut, else the first variant in stock, else the first. */
   private initialPicks ( p: PublicProduct ): Record<string, string> {
     const query = this.route.snapshot.queryParamMap;
-    const options = ( p.options || [] ).filter( ( o ) => o.values.length );
-    const start = p.variants.find( ( v ) => v.available ) || p.variants[0];
-    const picks: Record<string, string> = {};
-    for ( const o of options ) {
-      const asked = query.get( o.name );
-      const match = asked ? o.values.find( ( v ) => v.toLowerCase() === asked.toLowerCase() ) : null;
-      picks[o.name] = match || start?.options[o.name] || o.values[0];
-    }
-    return picks;
+    return startPicks( p, ( name ) => query.get( name ) );
   }
 
   pick ( name: string, value: string ): void {
@@ -131,16 +135,10 @@ export class ProductComponent implements OnInit {
     this.added.set( false );
   }
 
-  /** The variant this value would select, with the other picks kept. */
-  private variantFor ( name: string, value: string ): Variant | null {
-    const picks = { ...this.picked(), [name]: value };
-    return this.product()?.variants.find( ( v ) => this.options().every( ( o ) => v.options[o.name] === picks[o.name] ) ) || null;
-  }
-
   /** Sold out with the other picks (hidden sizes aren't in the list at all). */
   isOut ( name: string, value: string ): boolean {
-    const v = this.variantFor( name, value );
-    return !v || ( !v.available && !v.backorder );
+    const p = this.product();
+    return !p || isOutWith( p, this.picked(), name, value );
   }
 
   /** Only sizes (or a product's only option) carry the sold-out bell, as in the design. */
@@ -149,15 +147,9 @@ export class ProductComponent implements OnInit {
     return size ? size.name === name : this.options().length === 1;
   }
 
-  swatch ( value: string ): string | null {
-    if ( typeof CSS === 'undefined' || !CSS.supports ) return null;
-    const color = value.toLowerCase().replace( /\s+/g, '' );
-    return CSS.supports( 'color', color ) ? color : null;
-  }
+  swatch ( value: string ): string | null { return swatchColor( value ); }
 
-  label ( name: string ): string {
-    return name === 'colour' ? 'Colour' : name.charAt( 0 ).toUpperCase() + name.slice( 1 );
-  }
+  label ( name: string ): string { return optionLabel( name ); }
 
   addToBag (): void {
     const p = this.product();

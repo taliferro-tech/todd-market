@@ -50,7 +50,14 @@ h1 { font-size: 36px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.
 .desc h2 { font-size: 15px; font-weight: 700; margin: 8px 0; }
 .desc p { margin: 0; line-height: 1.55; white-space: pre-line; }
 
+/* ?with=: the other shirts from the ad, under the main one. */
+.pair-hint { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-align: left; }
+.pair { display: flex; flex-direction: column; gap: 14px; padding-top: 22px; border-top: 1px solid var(--surface2); scroll-margin-top: 16px; }
+.pair h2 { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; margin: 0; }
+.pair__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 16px; }
+
 @media (max-width: 860px) {
+  .pair__list { grid-template-columns: 1fr; }
   .shop { padding: 18px 16px 32px; gap: 18px; }
   .pdp { grid-template-columns: 1fr; gap: 20px; }
   .gallery { position: static; }

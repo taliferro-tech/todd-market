@@ -65,4 +65,36 @@ describe( 'Products: add one by hand, with stock', () => {
       cy.contains( '.soldout', 'Size 10 is sold out' );
     } );
   } );
+
+  it( '?with= shows another product under this one (an ad with two shirts), buyable from the same page', () => {
+    cy.visit( '/linen-loom?view=all&sort=new' );
+    cy.contains( 'main.browse .prod', 'Test Cap-Toe Oxford', { timeout: 15000 } ).find( '.prod__open' ).click();
+    cy.location( 'pathname' ).then( ( path ) => {
+      const mainId = path.split( '/' ).pop()!;
+      cy.request( '/api/storefront/linen-loom/home' ).then( ( { body } ) => {
+        const ids = new Set<string>();
+        JSON.stringify( body, ( key, value ) => {
+          if ( value && typeof value === 'object' && typeof value.id === 'string' && 'reviewCount' in value && value.available !== false ) ids.add( value.id ); // product cards only
+          return value;
+        } );
+        const other = [...ids].find( ( id ) => id !== mainId )!;
+        expect( other, 'another product in the store' ).to.be.a( 'string' );
+
+        // Without ?with= the page is unchanged.
+        cy.contains( 'h1', 'Test Cap-Toe Oxford' );
+        cy.get( '[data-cy=companions]' ).should( 'not.exist' );
+
+        // Repeats, the page's own product and junk are ignored.
+        cy.visit( `${ path }?with=${ other },${ other },${ mainId },not%20an%20id` );
+        cy.contains( 'h1', 'Test Cap-Toe Oxford' );
+        cy.get( '[data-cy=companions]', { timeout: 15000 } ).within( () => {
+          cy.contains( 'h2', 'Shop the pair' );
+          cy.get( 'tm-companion' ).should( 'have.length', 1 );
+          cy.get( `[data-cy="companion-${ other }"]` ).find( 'button.buy' ).click();
+        } );
+        cy.get( `[data-cy="companion-${ other }"]` ).contains( 'Added · add another' );
+        cy.contains( 'button', 'Also shown:' );
+      } );
+    } );
+  } );
 } );

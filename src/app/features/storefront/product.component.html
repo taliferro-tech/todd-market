@@ -63,10 +63,21 @@
             @if (delivery()) { <p class="delivery"><tm-icon name="truck" [size]="16" />{{ delivery() }}</p> }
           }
         }
+        @if (companions().length) {
+          <button type="button" class="pair-hint" (click)="scrollToCompanions()">Also shown: {{ companions()[0].title }}{{ companions().length > 1 ? ' and ' + (companions().length - 1) + ' more' : '' }} ↓</button>
+        }
 
         @if (p.description) { <div class="desc"><h2>Details</h2><p>{{ p.description }}</p></div> }
       </div>
     </main>
+    @if (companions().length) {
+      <section id="pair" class="pair" aria-labelledby="pair-h" data-cy="companions">
+        <h2 id="pair-h">{{ companions().length === 1 ? 'Shop the pair' : 'Shop the set' }}</h2>
+        <div class="pair__list">
+          @for (c of companions(); track c.id) { <tm-companion [product]="c" [sample]="s.isSample" /> }
+        </div>
+      </section>
+    }
     }
   </div>
   <tm-bag-drawer [homeStoreId]="s.id" [storeSlug]="s.slug" />
