@@ -30,7 +30,7 @@
     "@angular/ssr": "~19.2.27",
     "@simplewebauthn/browser": "14.0.0",
     "@stripe/stripe-js": "^4.10.0",
-    "@taliferro/ui": "^1.0.0",
+    "@taliferro/ui": "^1.0.2",
     "express": "^4.22.3",
     "firebase": "^12.18.0",
     "rxjs": "~7.8.0",
