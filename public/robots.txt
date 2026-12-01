@@ -5,4 +5,4 @@ Disallow: /account
 Disallow: /sign-in
 Disallow: /api/
 
-Sitemap: https://market.taliferro.tech/sitemap.xml
+Sitemap: https://16ahead.store/sitemap.xml
